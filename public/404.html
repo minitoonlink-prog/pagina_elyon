@@ -4,10 +4,13 @@
     <meta charset="UTF-8" />
     <script>
       var l = window.location;
+      var base = "/pagina_elyon";
+      var path = l.pathname.slice(base.length) || "/";
+      if (path.charAt(0) !== "/") path = "/" + path;
       l.replace(
         l.protocol + "//" + l.hostname + (l.port ? ":" + l.port : "") +
-        "/pagina_elyon/?/" +
-        l.pathname.slice(1).replace(/&/g, "~and~") +
+        base + "/?" +
+        path.replace(/&/g, "~and~") +
         (l.search ? "&" + l.search.slice(1).replace(/&/g, "~and~") : "") +
         l.hash
       );
