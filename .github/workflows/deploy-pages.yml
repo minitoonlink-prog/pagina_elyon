@@ -24,7 +24,20 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - name: Build
+        run: |
+          URL_FROM_SECRET="${VITE_SUPABASE_URL:-}"
+          KEY_FROM_SECRET="${VITE_SUPABASE_ANON_KEY:-}"
+          set -a
+          . ./.env.example
+          set +a
+          if [ -n "$URL_FROM_SECRET" ]; then
+            export VITE_SUPABASE_URL="$URL_FROM_SECRET"
+          fi
+          if [ -n "$KEY_FROM_SECRET" ]; then
+            export VITE_SUPABASE_ANON_KEY="$KEY_FROM_SECRET"
+          fi
+          npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
