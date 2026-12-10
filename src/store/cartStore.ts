@@ -7,12 +7,12 @@ interface CartState {
     producto: Producto,
     cantidadUnidades: number,
     tipoCliente: TipoCliente
-  ) => void;
+  ) => boolean;
   agregarPorPeso: (
     producto: Producto,
     kilogramos: number,
     tipoCliente: TipoCliente
-  ) => void;
+  ) => boolean;
   actualizarCantidad: (productoId: string, nuevaCantidad: number) => void;
   eliminarItem: (productoId: string) => void;
   vaciarCarrito: () => void;
@@ -20,16 +20,18 @@ interface CartState {
   cantidadTotalItems: () => number;
 }
 
-function precioUnitarioSegunTipo(producto: Producto, tipoCliente: TipoCliente): number {
+function precioUnitarioSegunTipo(
+  producto: Producto,
+  tipoCliente: TipoCliente
+): number | null {
   if (producto.tipo_venta === "UNIDAD") {
     return tipoCliente === "mayorista"
-      ? producto.precio_mayorista ?? 0
-      : producto.precio_minorista ?? 0;
+      ? producto.precio_mayorista
+      : producto.precio_minorista;
   }
-  // PESO: precio por kilogramo
   return tipoCliente === "mayorista"
-    ? producto.precio_por_kilo_mayorista ?? 0
-    : producto.precio_por_kilo_minorista ?? 0;
+    ? producto.precio_por_kilo_mayorista
+    : producto.precio_por_kilo_minorista;
 }
 
 export const useCartStore = create<CartState>((set, get) => ({
@@ -37,6 +39,8 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   agregarPorUnidad: (producto, cantidadUnidades, tipoCliente) => {
     const precioUnitario = precioUnitarioSegunTipo(producto, tipoCliente);
+    if (precioUnitario === null) return false;
+
     set((state) => {
       const existente = state.items.find((i) => i.producto.id === producto.id);
       if (existente) {
@@ -65,11 +69,13 @@ export const useCartStore = create<CartState>((set, get) => ({
         ],
       };
     });
+    return true;
   },
 
-  // El cliente ingresa gramos; se convierte a kilogramos para el cálculo
   agregarPorPeso: (producto, kilogramos, tipoCliente) => {
     const precioPorKilo = precioUnitarioSegunTipo(producto, tipoCliente);
+    if (precioPorKilo === null) return false;
+
     set((state) => {
       const existente = state.items.find((i) => i.producto.id === producto.id);
       if (existente) {
@@ -98,6 +104,7 @@ export const useCartStore = create<CartState>((set, get) => ({
         ],
       };
     });
+    return true;
   },
 
   actualizarCantidad: (productoId, nuevaCantidad) => {

@@ -62,6 +62,10 @@ export default function Checkout() {
       toast.error("El carrito está vacío");
       return;
     }
+    if (items.some((item) => item.precioUnitarioAplicado <= 0)) {
+      toast.error("Hay productos sin precio disponible en el carrito. Retíralos antes de continuar.");
+      return;
+    }
 
     setEnviando(true);
     try {
@@ -164,6 +168,9 @@ export default function Checkout() {
           />
         </div>
 
+        <p className="text-xs text-gray-500">
+          Después de confirmar, podrás enviar el resumen de tu pedido por WhatsApp.
+        </p>
         <Button type="submit" size="lg" disabled={enviando}>
           {enviando ? "Procesando..." : "Confirmar pedido"}
         </Button>

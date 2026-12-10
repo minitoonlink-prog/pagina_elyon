@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabaseClient";
+import {
+  getProductImageStoragePath,
+  optimizeProductImage,
+  PRODUCT_IMAGES_BUCKET,
+} from "../../lib/productImages";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { Card } from "../../components/ui/Card";
@@ -27,6 +32,21 @@ export default function AdminProducts() {
   const [form, setForm] = useState(VACIO);
   const [editando, setEditando] = useState(false);
   const [imagenError, setImagenError] = useState(false);
+  const [imagenOriginal, setImagenOriginal] = useState<string | null>(null);
+  const [archivoImagen, setArchivoImagen] = useState<File | null>(null);
+  const [vistaPreviaArchivo, setVistaPreviaArchivo] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (!archivoImagen) {
+      setVistaPreviaArchivo(null);
+      return;
+    }
+
+    const url = URL.createObjectURL(archivoImagen);
+    setVistaPreviaArchivo(url);
+    return () => URL.revokeObjectURL(url);
+  }, [archivoImagen]);
 
   async function cargar() {
     const { data: p } = await supabase.from("productos").select("*").order("nombre");
@@ -41,6 +61,8 @@ export default function AdminProducts() {
 
   function editar(p: Producto) {
     setImagenError(false);
+    setImagenOriginal(p.imagen_url);
+    setArchivoImagen(null);
     setForm({
       id: p.id,
       nombre: p.nombre,
@@ -61,39 +83,105 @@ export default function AdminProducts() {
     setForm(VACIO);
     setEditando(false);
     setImagenError(false);
+    setImagenOriginal(null);
+    setArchivoImagen(null);
   }
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
-    const payload = {
-      nombre: form.nombre,
-      descripcion: form.descripcion || null,
-      precio_minorista: form.precio_minorista ? Number(form.precio_minorista) : null,
-      precio_mayorista: form.precio_mayorista ? Number(form.precio_mayorista) : null,
-      precio_por_kilo_minorista: form.precio_por_kilo_minorista
-        ? Number(form.precio_por_kilo_minorista)
-        : null,
-      precio_por_kilo_mayorista: form.precio_por_kilo_mayorista
-        ? Number(form.precio_por_kilo_mayorista)
-        : null,
-      tipo_venta: form.tipo_venta,
-      stock: Number(form.stock) || 0,
-      id_categoria: form.id_categoria || null,
-      imagen_url: form.imagen_url || null,
-    };
-
-    const query = editando
-      ? supabase.from("productos").update(payload).eq("id", form.id)
-      : supabase.from("productos").insert(payload);
-
-    const { error } = await query;
-    if (error) {
-      toast.error(error.message);
+    if (guardando) return;
+    if (archivoImagen && !form.id_categoria) {
+      toast.error("Selecciona una categoría para clasificar el producto con su imagen.");
       return;
     }
-    toast.success(editando ? "Producto actualizado" : "Producto creado");
-    limpiar();
-    cargar();
+
+    setGuardando(true);
+    let nuevaRutaImagen: string | null = null;
+    const imagenAnterior = editando ? imagenOriginal : null;
+
+    try {
+      let imagenUrl = form.imagen_url || null;
+      if (archivoImagen) {
+        const imagenOptimizada = await optimizeProductImage(archivoImagen);
+        nuevaRutaImagen = `productos/${crypto.randomUUID()}.webp`;
+        const { error: errorSubida } = await supabase.storage
+          .from(PRODUCT_IMAGES_BUCKET)
+          .upload(nuevaRutaImagen, imagenOptimizada, {
+            cacheControl: "31536000",
+            contentType: "image/webp",
+            upsert: false,
+          });
+
+        if (errorSubida) {
+          toast.error(`No se pudo subir la imagen: ${errorSubida.message}`);
+          return;
+        }
+        imagenUrl = supabase.storage
+          .from(PRODUCT_IMAGES_BUCKET)
+          .getPublicUrl(nuevaRutaImagen).data.publicUrl;
+      }
+
+      const payload = {
+        nombre: form.nombre,
+        descripcion: form.descripcion || null,
+        precio_minorista: form.precio_minorista ? Number(form.precio_minorista) : null,
+        precio_mayorista: form.precio_mayorista ? Number(form.precio_mayorista) : null,
+        precio_por_kilo_minorista: form.precio_por_kilo_minorista
+          ? Number(form.precio_por_kilo_minorista)
+          : null,
+        precio_por_kilo_mayorista: form.precio_por_kilo_mayorista
+          ? Number(form.precio_por_kilo_mayorista)
+          : null,
+        tipo_venta: form.tipo_venta,
+        stock: Number(form.stock) || 0,
+        id_categoria: form.id_categoria || null,
+        imagen_url: imagenUrl,
+      };
+
+      const query = editando
+        ? supabase.from("productos").update(payload).eq("id", form.id)
+        : supabase.from("productos").insert(payload);
+
+      const { error } = await query;
+      if (error) {
+        if (nuevaRutaImagen) {
+          const { error: errorLimpieza } = await supabase.storage
+            .from(PRODUCT_IMAGES_BUCKET)
+            .remove([nuevaRutaImagen]);
+          toast.error(
+            errorLimpieza
+              ? `${error.message}. No se pudo limpiar la imagen temporal: ${errorLimpieza.message}`
+              : error.message
+          );
+        } else {
+          toast.error(error.message);
+        }
+        return;
+      }
+
+      const rutaAnterior = getProductImageStoragePath(imagenAnterior);
+      if (rutaAnterior && imagenUrl !== imagenAnterior) {
+        const { error: errorLimpieza } = await supabase.storage
+          .from(PRODUCT_IMAGES_BUCKET)
+          .remove([rutaAnterior]);
+        if (errorLimpieza) {
+          toast.error(
+            `Producto guardado, pero no se pudo limpiar la imagen anterior: ${errorLimpieza.message}`
+          );
+        } else {
+          toast.success(editando ? "Producto actualizado" : "Producto creado");
+        }
+      } else {
+        toast.success(editando ? "Producto actualizado" : "Producto creado");
+      }
+
+      limpiar();
+      await cargar();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo guardar el producto.");
+    } finally {
+      setGuardando(false);
+    }
   }
 
   async function toggleActivo(p: Producto) {
@@ -208,23 +296,45 @@ export default function AdminProducts() {
               <option key={c.id} value={c.id}>{c.nombre}</option>
             ))}
           </select>
+          <label className="text-sm font-medium text-gray-700" htmlFor="imagen-producto">
+            Imagen del producto
+          </label>
+          <input
+            id="imagen-producto"
+            type="file"
+            accept="image/avif,image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              setArchivoImagen(e.currentTarget.files?.[0] ?? null);
+              setForm((actual) => ({ ...actual, imagen_url: "" }));
+              setImagenError(false);
+              e.currentTarget.value = "";
+            }}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-[#edf0e7] file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-oliva-dark"
+          />
+          <p className="text-xs text-gray-500">
+            Selecciona la categoría para clasificar la foto. Se convierte a WebP y se reduce
+            antes de subirla (máximo 20 MB de origen).
+          </p>
           <Input
-            placeholder="URL de imagen"
+            placeholder="O pega la URL de una imagen"
             type="url"
             value={form.imagen_url}
             onChange={(e) => {
+              setArchivoImagen(null);
               setForm({ ...form, imagen_url: e.target.value });
               setImagenError(false);
             }}
           />
-          {form.imagen_url && (
+          {(vistaPreviaArchivo || form.imagen_url) && (
             <div className="rounded-lg border border-[#e9e4d8] bg-[#f8f6f0] p-2">
-              {!imagenError ? (
+              {vistaPreviaArchivo || !imagenError ? (
                 <img
-                  src={form.imagen_url}
+                  src={vistaPreviaArchivo ?? form.imagen_url}
                   alt="Vista previa del producto"
                   className="h-36 w-full rounded-md object-cover"
-                  onError={() => setImagenError(true)}
+                  onError={() => {
+                    if (!vistaPreviaArchivo) setImagenError(true);
+                  }}
                 />
               ) : (
                 <p className="px-2 py-4 text-center text-xs text-red-700">
@@ -235,8 +345,8 @@ export default function AdminProducts() {
           )}
 
           <div className="flex gap-2 mt-2">
-            <Button type="submit" className="flex-1">
-              {editando ? "Guardar cambios" : "Crear producto"}
+            <Button type="submit" className="flex-1" disabled={guardando}>
+              {guardando ? "Procesando imagen..." : editando ? "Guardar cambios" : "Crear producto"}
             </Button>
             {editando && (
               <Button type="button" variant="outline" onClick={limpiar}>

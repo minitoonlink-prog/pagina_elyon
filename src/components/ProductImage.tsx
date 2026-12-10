@@ -5,10 +5,12 @@ export function ProductImage({
   src,
   alt,
   className = "",
+  loading = "lazy",
 }: {
   src: string | null;
   alt: string;
   className?: string;
+  loading?: "eager" | "lazy";
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const hasImage = Boolean(src) && failedSrc !== src;
@@ -20,6 +22,8 @@ export function ProductImage({
           src={src ?? undefined}
           alt={alt}
           className="h-full w-full object-cover"
+          loading={loading}
+          decoding="async"
           onError={() => setFailedSrc(src)}
         />
       ) : (

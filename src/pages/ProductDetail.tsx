@@ -46,12 +46,13 @@ export default function ProductDetail() {
   const esPeso = producto.tipo_venta === "PESO";
   const precioPorKilo =
     tipoCliente === "mayorista"
-      ? producto.precio_por_kilo_mayorista ?? 0
-      : producto.precio_por_kilo_minorista ?? 0;
+      ? producto.precio_por_kilo_mayorista
+      : producto.precio_por_kilo_minorista;
   const precioUnidad =
     tipoCliente === "mayorista"
-      ? producto.precio_mayorista ?? 0
-      : producto.precio_minorista ?? 0;
+      ? producto.precio_mayorista
+      : producto.precio_minorista;
+  const precioActual = esPeso ? precioPorKilo : precioUnidad;
 
   function handleAgregar() {
     if (!userId) {
@@ -60,6 +61,10 @@ export default function ProductDetail() {
       return;
     }
     if (!producto) return;
+    if (precioActual === null) {
+      toast.error("El precio mayorista de este producto todavía no está registrado.");
+      return;
+    }
 
     if (esPeso) {
       const numero = parseFloat(valorIngreso);
@@ -68,12 +73,15 @@ export default function ProductDetail() {
         return;
       }
       const kilogramos =
-        modoIngreso === "gramos" ? numero / 1000 : numero / precioPorKilo;
+        modoIngreso === "gramos" ? numero / 1000 : numero / precioActual;
       if (kilogramos > producto.stock) {
         toast.error(`Solo hay ${producto.stock} kg disponibles`);
         return;
       }
-      agregarPorPeso(producto, kilogramos, tipoCliente);
+      if (!agregarPorPeso(producto, kilogramos, tipoCliente)) {
+        toast.error("No se puede agregar este producto porque no tiene precio registrado.");
+        return;
+      }
       toast.success(`${producto.nombre} agregado al carrito`);
     } else {
       if (cantidadUnidades <= 0) {
@@ -84,7 +92,10 @@ export default function ProductDetail() {
         toast.error(`Solo hay ${producto.stock} unidades disponibles`);
         return;
       }
-      agregarPorUnidad(producto, cantidadUnidades, tipoCliente);
+      if (!agregarPorUnidad(producto, cantidadUnidades, tipoCliente)) {
+        toast.error("No se puede agregar este producto porque no tiene precio registrado.");
+        return;
+      }
       toast.success(`${producto.nombre} agregado al carrito`);
     }
   }
@@ -92,14 +103,21 @@ export default function ProductDetail() {
   return (
     <div className="grid md:grid-cols-2 gap-8">
       <div className="aspect-square overflow-hidden rounded-xl bg-[#eee9dc]">
-        <ProductImage src={producto.imagen_url} alt={producto.nombre} className="h-full w-full" />
+        <ProductImage
+          src={producto.imagen_url}
+          alt={producto.nombre}
+          className="h-full w-full"
+          loading="eager"
+        />
       </div>
 
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl font-bold">{producto.nombre}</h1>
         <p className="text-gray-600">{producto.descripcion}</p>
         <p className="text-3xl font-extrabold text-vino">
-          {esPeso ? formatCOP(precioPorKilo) : formatCOP(precioUnidad)}
+          {precioActual === null
+            ? "Precio mayorista no disponible"
+            : formatCOP(precioActual)}
           {esPeso && <span className="text-base font-normal text-gray-500"> / kg</span>}
         </p>
         <p className="text-sm text-gray-500">
@@ -129,11 +147,11 @@ export default function ProductDetail() {
                 value={valorIngreso}
                 onChange={(e) => setValorIngreso(e.target.value)}
               />
-              {valorIngreso && parseFloat(valorIngreso) > 0 && (
+              {valorIngreso && parseFloat(valorIngreso) > 0 && precioActual !== null && (
                 <p className="text-sm text-gray-500">
                   {modoIngreso === "gramos"
-                    ? `≈ ${formatCOP((parseFloat(valorIngreso) / 1000) * precioPorKilo)}`
-                    : `≈ ${(parseFloat(valorIngreso) / precioPorKilo * 1000).toFixed(0)} g`}
+                    ? `≈ ${formatCOP((parseFloat(valorIngreso) / 1000) * precioActual)}`
+                    : `≈ ${(parseFloat(valorIngreso) / precioActual * 1000).toFixed(0)} g`}
                 </p>
               )}
             </>
@@ -145,7 +163,9 @@ export default function ProductDetail() {
               onChange={(e) => setCantidadUnidades(parseInt(e.target.value) || 1)}
             />
           )}
-          <Button onClick={handleAgregar}>Agregar al carrito</Button>
+          <Button onClick={handleAgregar} disabled={precioActual === null}>
+            Agregar al carrito
+          </Button>
         </Card>
       </div>
     </div>

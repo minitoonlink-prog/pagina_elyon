@@ -39,6 +39,9 @@ export default function Home() {
           src="https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=1800&q=85"
           alt="Selección de carnes y productos frescos"
           className="absolute inset-0 -z-20 h-full w-full object-cover object-center"
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
         />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#211a17]/95 via-[#2c211c]/75 to-[#2c211c]/10" />
         <div className="flex min-h-[430px] sm:min-h-[490px] max-w-7xl items-center px-7 py-12 sm:px-14 lg:px-16">
@@ -106,7 +109,7 @@ export default function Home() {
             { name: "Quesos", detail: "Texturas y sabores especiales", slug: "quesos", image: "https://images.unsplash.com/photo-1452195100486-9cc805987862?auto=format&fit=crop&w=800&q=80" },
           ].map((categoria) => (
             <Link key={categoria.slug} to={`/categoria/${categoria.slug}`} className="group relative isolate h-44 overflow-hidden rounded-2xl bg-[#49362d]">
-              <img src={categoria.image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+              <img src={categoria.image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
               <span className="absolute inset-0 -z-10 bg-gradient-to-t from-[#211a17]/90 via-[#211a17]/25 to-transparent" />
               <span className="absolute inset-x-5 bottom-4 flex items-end justify-between text-white">
                 <span><span className="block font-editorial text-2xl font-semibold">{categoria.name}</span><span className="mt-1 block text-xs text-white/75">{categoria.detail}</span></span>
