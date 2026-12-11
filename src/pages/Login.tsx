@@ -22,16 +22,27 @@ export default function Login() {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         toast.success("¡Bienvenido de nuevo!");
+        navigate("/");
       } else {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: { data: { nombre } },
         });
         if (error) throw error;
-        toast.success("Cuenta creada. Ya puedes iniciar sesión.");
+
+        if (data.session) {
+          const { error: errorSesion } = await supabase.auth.signOut();
+          if (errorSesion) throw errorSesion;
+          setModo("login");
+          toast.success("Cuenta creada. Ahora inicia sesión con tu correo y contraseña.");
+        } else {
+          setModo("login");
+          toast.success(
+            "Cuenta creada. Revisa tu correo y confirma la dirección antes de iniciar sesión."
+          );
+        }
       }
-      navigate("/");
     } catch (err: any) {
       toast.error(err.message || "Ocurrió un error");
     } finally {

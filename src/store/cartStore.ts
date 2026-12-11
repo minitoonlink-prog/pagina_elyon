@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import type { ItemCarrito, Producto, TipoCliente } from "../types";
 
 interface CartState {
@@ -34,7 +35,7 @@ function precioUnitarioSegunTipo(
     : producto.precio_por_kilo_minorista;
 }
 
-export const useCartStore = create<CartState>((set, get) => ({
+export const useCartStore = create<CartState>()(persist((set, get) => ({
   items: [],
 
   agregarPorUnidad: (producto, cantidadUnidades, tipoCliente) => {
@@ -132,4 +133,4 @@ export const useCartStore = create<CartState>((set, get) => ({
   total: () => get().items.reduce((acc, i) => acc + i.subtotal, 0),
 
   cantidadTotalItems: () => get().items.length,
-}));
+}), { name: "elion-cart" }));
