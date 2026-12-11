@@ -44,14 +44,23 @@ export default function Cart() {
                     <div className="flex items-center gap-1">
                       <Input
                         type="number"
-                        step={esPeso ? "0.001" : "1"}
-                        value={item.cantidad}
-                        onChange={(e) =>
-                          actualizarCantidad(item.producto.id, parseFloat(e.target.value) || 0)
+                        min={esPeso ? "0.01" : "1"}
+                        step={esPeso ? "0.01" : "1"}
+                        value={
+                          esPeso
+                            ? Number((item.cantidad * 1000).toFixed(2))
+                            : item.cantidad
                         }
+                        onChange={(e) => {
+                          const cantidad = parseFloat(e.target.value) || 0;
+                          actualizarCantidad(
+                            item.producto.id,
+                            esPeso ? cantidad / 1000 : cantidad
+                          );
+                        }}
                         className="w-24"
                       />
-                      <span className="text-gray-500">{esPeso ? "kg" : "u."}</span>
+                      <span className="text-gray-500">{esPeso ? "g" : "u."}</span>
                     </div>
                   </td>
                   <td className="py-3">
