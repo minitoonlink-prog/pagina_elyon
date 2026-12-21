@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabaseClient";
 import {
@@ -27,6 +27,36 @@ const VACIO = {
 };
 
 export default function AdminProducts() {
+  const [mostrarFormulario, setMostrarFormulario] = useState(false);
+  const [mensaje, setMensaje] = useState("");
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const origen = useRef<HTMLButtonElement | null>(null);
+
+  function abrir(boton: HTMLButtonElement, producto?: Producto) {
+    origen.current = boton;
+    setMensaje("");
+    if (producto) editar(producto);
+    else limpiar();
+    setMostrarFormulario(true);
+    requestAnimationFrame(() => {
+      titulo.current?.closest("[data-editor]")?.scrollTo(0, 0);
+      titulo.current?.focus({ preventScroll: true });
+      if (titulo.current) {
+        window.scrollBy(0, titulo.current.getBoundingClientRect().top - 128);
+      }
+    });
+  }
+
+  function volver() {
+    limpiar();
+    setMensaje("");
+    setMostrarFormulario(false);
+    requestAnimationFrame(() => {
+      origen.current?.focus({ preventScroll: true });
+      origen.current?.scrollIntoView({ block: "center" });
+    });
+  }
+
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [form, setForm] = useState(VACIO);
@@ -90,7 +120,9 @@ export default function AdminProducts() {
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (guardando) return;
+    setMensaje("");
     if (archivoImagen && !form.id_categoria) {
+      setMensaje("Selecciona una categoría para subir la foto.");
       toast.error("Selecciona una categoría para clasificar el producto con su imagen.");
       return;
     }
@@ -113,6 +145,7 @@ export default function AdminProducts() {
           });
 
         if (errorSubida) {
+          setMensaje("No se pudo subir la foto. Revisa el formato y vuelve a intentarlo.");
           toast.error(`No se pudo subir la imagen: ${errorSubida.message}`);
           return;
         }
@@ -144,6 +177,7 @@ export default function AdminProducts() {
 
       const { error } = await query;
       if (error) {
+        setMensaje("No se pudo guardar. Revisa los datos del producto e inténtalo de nuevo.");
         if (nuevaRutaImagen) {
           const { error: errorLimpieza } = await supabase.storage
             .from(PRODUCT_IMAGES_BUCKET)
@@ -175,9 +209,10 @@ export default function AdminProducts() {
         toast.success(editando ? "Producto actualizado" : "Producto creado");
       }
 
-      limpiar();
+      volver();
       await cargar();
     } catch (error) {
+      setMensaje(error instanceof Error ? error.message : "No se pudo guardar el producto.");
       toast.error(error instanceof Error ? error.message : "No se pudo guardar el producto.");
     } finally {
       setGuardando(false);
@@ -194,12 +229,15 @@ export default function AdminProducts() {
   }
 
   return (
-    <div className="grid md:grid-cols-[1fr_320px] gap-6">
-      <div className="flex flex-col gap-3">
-        <h1 className="text-2xl font-bold text-vino">Productos</h1>
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] [&_button]:min-h-11 lg:[&_button]:min-h-0">
+      <div className={`min-w-0 flex-col gap-3 ${mostrarFormulario ? "hidden lg:flex" : "flex"}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold text-vino">Productos</h1>
+          <Button disabled={guardando} onClick={e => abrir(e.currentTarget)}>Nuevo producto</Button>
+        </div>
         {productos.map((p) => (
-          <Card key={p.id} className="p-3 flex items-center justify-between gap-3">
-            <div>
+          <Card key={p.id} className="grid min-w-0 gap-3 p-3 sm:flex sm:items-center sm:justify-between">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className="font-medium">{p.nombre}</p>
               <p className="text-xs text-gray-500">
                 {p.tipo_venta === "PESO"
@@ -208,8 +246,8 @@ export default function AdminProducts() {
                 {" · Stock: "}{p.stock}
               </p>
             </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => editar(p)}>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+              <Button size="sm" variant="outline" disabled={guardando} onClick={e => abrir(e.currentTarget, p)}>
                 Editar
               </Button>
               <Button
@@ -224,22 +262,37 @@ export default function AdminProducts() {
         ))}
       </div>
 
-      <Card className="p-4 h-fit sticky top-20">
-        <h2 className="font-bold mb-3">{editando ? "Editar producto" : "Nuevo producto"}</h2>
-        <form onSubmit={guardar} className="flex flex-col gap-2">
+      <Card data-editor className={`min-w-0 p-4 h-fit lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto ${mostrarFormulario ? "" : "hidden lg:block"}`}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 ref={titulo} tabIndex={-1} className="scroll-mt-32 text-lg font-bold text-vino">
+            {editando ? "Editar producto" : "Nuevo producto"}
+          </h2>
+          <Button type="button" variant="outline" size="sm" disabled={guardando} className="lg:hidden" onClick={volver}>Volver</Button>
+        </div>
+        <form onSubmit={guardar} onInvalid={e => {
+          const campo = e.target as HTMLInputElement;
+          setMensaje((campo.labels?.[0]?.textContent || "Campo") + " · " + campo.validationMessage);
+        }} onInput={() => setMensaje("")}
+          className="flex min-w-0 flex-col gap-2 [&_label]:text-sm [&_label]:font-medium [&_input]:min-w-0 [&_input]:max-w-full [&_input]:scroll-mt-32 [&_select]:scroll-mt-32 max-lg:[&_input]:min-h-11 max-lg:[&_select]:min-h-11 max-lg:[&_input]:text-base max-lg:[&_select]:text-base max-lg:[&_textarea]:text-base">
+          <label htmlFor="producto-nombre">Nombre del producto</label>
           <Input
+            id="producto-nombre"
             placeholder="Nombre"
             value={form.nombre}
             onChange={(e) => setForm({ ...form, nombre: e.target.value })}
             required
           />
+          <label htmlFor="producto-descripcion">Descripción</label>
           <textarea
+            id="producto-descripcion"
             placeholder="Descripción"
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
             value={form.descripcion}
             onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
           />
+          <label htmlFor="producto-tipo_venta">Tipo de venta</label>
           <select
+            id="producto-tipo_venta"
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
             value={form.tipo_venta}
             onChange={(e) => setForm({ ...form, tipo_venta: e.target.value as TipoVenta })}
@@ -250,13 +303,17 @@ export default function AdminProducts() {
 
           {form.tipo_venta === "UNIDAD" ? (
             <>
+              <label htmlFor="producto-precio_minorista">Precio minorista por unidad (COP)</label>
               <Input
+                id="producto-precio_minorista"
                 placeholder="Precio minorista"
                 type="number"
                 value={form.precio_minorista}
                 onChange={(e) => setForm({ ...form, precio_minorista: e.target.value })}
               />
+              <label htmlFor="producto-precio_mayorista">Precio mayorista por unidad (COP, opcional)</label>
               <Input
+                id="producto-precio_mayorista"
                 placeholder="Precio mayorista"
                 type="number"
                 value={form.precio_mayorista}
@@ -265,13 +322,17 @@ export default function AdminProducts() {
             </>
           ) : (
             <>
+              <label htmlFor="producto-precio_por_kilo_minorista">Precio minorista por kilo (COP)</label>
               <Input
+                id="producto-precio_por_kilo_minorista"
                 placeholder="Precio por kg (minorista)"
                 type="number"
                 value={form.precio_por_kilo_minorista}
                 onChange={(e) => setForm({ ...form, precio_por_kilo_minorista: e.target.value })}
               />
+              <label htmlFor="producto-precio_por_kilo_mayorista">Precio mayorista por kilo (COP, opcional)</label>
               <Input
+                id="producto-precio_por_kilo_mayorista"
                 placeholder="Precio por kg (mayorista)"
                 type="number"
                 value={form.precio_por_kilo_mayorista}
@@ -280,13 +341,17 @@ export default function AdminProducts() {
             </>
           )}
 
+          <label htmlFor="producto-stock">{form.tipo_venta === "PESO" ? "Stock en kilos" : "Stock en unidades"}</label>
           <Input
+            id="producto-stock"
             placeholder="Stock"
             type="number"
             value={form.stock}
             onChange={(e) => setForm({ ...form, stock: e.target.value })}
           />
+          <label htmlFor="producto-id_categoria">Categoría</label>
           <select
+            id="producto-id_categoria"
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
             value={form.id_categoria}
             onChange={(e) => setForm({ ...form, id_categoria: e.target.value })}
@@ -315,7 +380,9 @@ export default function AdminProducts() {
             Selecciona la categoría para clasificar la foto. Se convierte a WebP y se reduce
             antes de subirla (máximo 20 MB de origen).
           </p>
+          <label htmlFor="producto-imagen_url">Enlace de imagen (opcional)</label>
           <Input
+            id="producto-imagen_url"
             placeholder="O pega la URL de una imagen"
             type="url"
             value={form.imagen_url}
@@ -344,12 +411,13 @@ export default function AdminProducts() {
             </div>
           )}
 
-          <div className="flex gap-2 mt-2">
+          {mensaje && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 [overflow-wrap:anywhere]">{mensaje}</p>}
+          <div className="mt-2 grid gap-2 lg:flex">
             <Button type="submit" className="flex-1" disabled={guardando}>
               {guardando ? "Procesando imagen..." : editando ? "Guardar cambios" : "Crear producto"}
             </Button>
-            {editando && (
-              <Button type="button" variant="outline" onClick={limpiar}>
+            {(editando || mostrarFormulario) && (
+              <Button type="button" variant="outline" disabled={guardando} onClick={volver}>
                 Cancelar
               </Button>
             )}

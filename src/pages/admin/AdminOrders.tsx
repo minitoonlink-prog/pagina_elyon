@@ -112,10 +112,11 @@ export default function AdminOrders() {
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold text-vino">Pedidos</h1>
 
-      <div className="flex gap-2 overflow-x-auto">
+      <div role="group" aria-label="Filtrar por estado" className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
         {([...ESTADOS, "todos"] as const).map((e) => (
           <button
             key={e}
+            aria-pressed={filtro === e}
             onClick={() => {
               if (e !== filtro) {
                 setCargando(true);
@@ -123,8 +124,8 @@ export default function AdminOrders() {
                 setFiltro(e);
               }
             }}
-            className={`text-sm px-3 py-1.5 rounded-full border whitespace-nowrap capitalize ${
-              filtro === e ? "bg-vino text-white border-vino" : "border-gray-300"
+            className={`min-h-11 min-w-0 rounded-xl border px-1 py-1.5 text-xs font-medium capitalize [overflow-wrap:anywhere] sm:rounded-full sm:px-3 sm:text-sm md:min-h-0 ${
+              filtro === e ? "bg-vino text-white border-vino" : "border-gray-300 bg-white"
             }`}
           >
             {e}
@@ -133,14 +134,14 @@ export default function AdminOrders() {
       </div>
 
       {cargando && <p className="text-gray-500">Cargando pedidos...</p>}
-      {!cargando && errorCarga && <p className="text-red-600">{errorCarga}</p>}
+      {!cargando && errorCarga && <p role="alert" className="text-red-600">{errorCarga}</p>}
       {!cargando && !errorCarga && pedidos.length === 0 && (
         <p className="text-gray-500">
           {filtro === "todos" ? "No hay pedidos." : `No hay pedidos ${filtro}s.`}
         </p>
       )}
       {!cargando && !errorCarga && pedidos.map((p) => (
-        <Card key={p.id} className="p-4">
+        <Card key={p.id} className="min-w-0 p-3 [overflow-wrap:anywhere] sm:p-4">
           <div className="flex justify-between items-center flex-wrap gap-2">
             <div>
               <p className="font-medium">
@@ -150,17 +151,20 @@ export default function AdminOrders() {
                 {new Date(p.fecha).toLocaleString("es-CO")} · {p.metodo_pago}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={p.estado}
-                onChange={(e) => cambiarEstado(p.id, e.target.value as EstadoPedido)}
-                className="text-sm border border-gray-300 rounded-lg px-2 py-1 capitalize"
-              >
-                {ESTADOS.map((e) => (
-                  <option key={e} value={e}>{e}</option>
-                ))}
-              </select>
-              <Button size="sm" variant="outline" onClick={() => verDetalle(p.id)}>
+            <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:w-auto sm:items-center">
+              <label className="min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-gray-600 sm:sr-only">Estado del pedido</span>
+                <select
+                  value={p.estado}
+                  onChange={(e) => cambiarEstado(p.id, e.target.value as EstadoPedido)}
+                  className="w-full min-h-11 rounded-lg border border-gray-300 bg-white px-2 py-1 text-base capitalize sm:w-auto sm:text-sm md:min-h-0"
+                >
+                  {ESTADOS.map((e) => (
+                    <option key={e} value={e}>{e}</option>
+                  ))}
+                </select>
+              </label>
+              <Button className="min-h-11 md:min-h-0" aria-expanded={detalleAbierto === p.id} size="sm" variant="outline" onClick={() => verDetalle(p.id)}>
                 {detalleAbierto === p.id ? "Ocultar" : "Ver detalle"}
               </Button>
             </div>
@@ -171,9 +175,9 @@ export default function AdminOrders() {
               <p className="text-gray-500">Dirección: {p.direccion_entrega}</p>
               {p.observaciones && <p className="text-gray-500">Obs: {p.observaciones}</p>}
               {detalles.map((d) => (
-                <div key={d.id} className="flex justify-between">
+                <div key={d.id} className="flex justify-between gap-2">
                   <span>{d.nombre_producto} × {formatCantidadPedido(d.cantidad, d.id_producto ? tiposVenta[d.id_producto] : undefined)}</span>
-                  <span>{formatCOP(d.subtotal)}</span>
+                  <span className="shrink-0">{formatCOP(d.subtotal)}</span>
                 </div>
               ))}
             </div>
