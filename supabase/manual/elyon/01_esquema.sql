@@ -1,0 +1,73 @@
+begin;
+create schema elyon;
+revoke all on schema elyon from public,anon,authenticated,service_role,authenticator;
+set local search_path=elyon,pg_catalog;
+create table elyon.categoria(id uuid primary key,nombre text not null);
+create table elyon.producto(id uuid primary key,categoria uuid references elyon.categoria,nombre text not null,imagen_url text,unidad text not null check(unidad in ('KG','UNIDAD')));
+create table elyon.saldo(producto uuid primary key references elyon.producto, cantidad numeric(16,3) not null default 0 check(cantidad>=0 and cantidad<'Infinity'::numeric));
+create table elyon.presentacion(id uuid primary key,producto uuid not null references elyon.producto,cobro text not null check(cobro in ('KG','BARRA','UNIDAD')),unique(producto,cobro));
+create table elyon.cliente_tipo(tipo text primary key);
+insert into elyon.cliente_tipo values ('minorista'),('mayorista');
+create table elyon.tarifa(presentacion uuid references elyon.presentacion,tipo text references elyon.cliente_tipo,cop numeric(16,2) not null check(cop>0 and cop<'Infinity'::numeric),primary key(presentacion,tipo));
+create table elyon.pedido(id uuid primary key,fecha timestamptz not null default now(),tipo text not null references elyon.cliente_tipo,estado text not null default 'pendiente' check(estado in ('pendiente','confirmado','cancelado')));
+create table elyon.pedido_linea(pedido uuid references elyon.pedido,n int check(n>0),presentacion uuid not null references elyon.presentacion,cantidad int not null check(cantidad>0),gramos_barras int check(gramos_barras>0),precio_cop numeric(16,2) not null check(precio_cop>0 and precio_cop<'Infinity'::numeric),importe_cop numeric(16,2) not null check(importe_cop>0 and importe_cop<'Infinity'::numeric),primary key(pedido,n));
+create table elyon.operacion(id uuid primary key,fecha timestamptz not null default clock_timestamp(),actor uuid not null,motivo text not null check(trim(motivo)<>''),tipo text not null check(tipo in ('entrada','salida','ajuste','venta')),huella bytea not null);
+create table elyon.movimiento(operacion uuid references elyon.operacion,producto uuid references elyon.producto,delta numeric(16,3) not null check(delta<>0 and abs(delta)<'Infinity'::numeric),primary key(operacion,producto));
+create table elyon.venta(id uuid primary key references elyon.operacion,pedido uuid unique not null references elyon.pedido,cerrada_en timestamptz);
+create table elyon.venta_linea(venta uuid references elyon.venta,n int check(n>0),presentacion uuid not null references elyon.presentacion,cantidad int not null check(cantidad>0),gramos_barras int check(gramos_barras>0),precio_cop numeric(16,2) not null check(precio_cop>0 and precio_cop<'Infinity'::numeric),importe_cop numeric(16,2) not null check(importe_cop>0 and importe_cop<'Infinity'::numeric),primary key(venta,n));
+create table elyon.pago(venta uuid primary key references elyon.venta,monto numeric(18,2) not null check(monto>0 and monto<'Infinity'::numeric),moneda text not null check(moneda in ('COP','VES')),ves_por_cop numeric check(ves_por_cop>0 and ves_por_cop<'Infinity'::numeric),check(moneda='VES' or ves_por_cop is null));
+create view elyon.ventas as select v.*,o.fecha,o.actor,p.monto,p.moneda,p.ves_por_cop from venta v join operacion o using(id) join pago p on p.venta=v.id;
+create function elyon.registrar(k uuid,a uuid,t text,m text,ref uuid,c numeric default null,divisa text default null,pagado numeric default null,tasa numeric default null) returns uuid language plpgsql security invoker set search_path=elyon,pg_catalog as $$
+declare h bytea; r record; total numeric; e text;
+begin
+h:=sha256(convert_to(jsonb_build_array(a,t,m,ref,c,divisa,pagado,tasa)::text,'UTF8'));
+insert into operacion(id,actor,motivo,tipo,huella) values(k,a,m,t,h) on conflict(id) do nothing;
+if not found then
+ if exists(select from operacion where id=k and huella=h) then return k; end if;
+ raise exception 'Clave reutilizada'; end if;
+if t='venta' then
+ select estado into strict e from pedido where id=ref for update;
+ if e<>'pendiente' or c is not null then raise exception 'Pedido invalido'; end if;
+ perform 1 from pedido_linea where pedido=ref order by n for update;
+ if not found then raise exception 'Sin lineas'; end if;
+ insert into venta(id,pedido) values(k,ref);
+ insert into venta_linea select k,n,presentacion,cantidad,gramos_barras,precio_cop,importe_cop from pedido_linea where pedido=ref;
+ perform 1 from venta_linea l join presentacion x on x.id=l.presentacion join producto p on p.id=x.producto where l.venta=k order by p.id,x.id for share of x,p;
+ if exists(select from venta_linea l join presentacion x on x.id=l.presentacion join producto p on p.id=x.producto where l.venta=k and ((x.cobro='BARRA')<>(l.gramos_barras is not null) or (x.cobro='UNIDAD')<>(p.unidad='UNIDAD'))) then raise exception 'Unidad incompatible'; end if;
+ select sum(importe_cop) into total from venta_linea where venta=k;
+ if (divisa='VES' and tasa is null) or pagado is distinct from round(total*coalesce(tasa,1),2) then raise exception 'Pago invalido'; end if;
+ insert into pago values(k,pagado,divisa,tasa);
+ insert into movimiento select k,x.producto,-sum(case x.cobro when 'KG' then l.cantidad/1000::numeric when 'BARRA' then l.gramos_barras/1000::numeric else l.cantidad end) from venta_linea l join presentacion x on x.id=l.presentacion where l.venta=k group by x.producto;
+ update pedido set estado='confirmado' where id=ref;
+else
+ if c is null or c<>round(c,3) or (t<>'ajuste' and c<=0) or num_nonnulls(divisa,pagado,tasa)>0 then raise exception 'Movimiento invalido'; end if;
+ insert into movimiento values(k,ref,case when t='salida' then -c else c end);
+end if;
+for r in select producto,delta from movimiento where operacion=k order by producto loop
+ perform 1 from producto where id=r.producto and (unidad='KG' or trunc(r.delta)=r.delta) for share;
+ if not found then raise exception 'Unidad fraccionaria'; end if;
+ update saldo set cantidad=cantidad+r.delta where producto=r.producto and cantidad+r.delta>=0;
+ if not found then raise exception 'Saldo insuficiente o ausente' using errcode='P1001'; end if;
+end loop;
+return k;
+end $$;
+create function elyon.cerrar(ids uuid[]) returns bigint language sql security invoker set search_path=elyon,pg_catalog as $$ with c as (update venta set cerrada_en=clock_timestamp() where id=any(ids) and cerrada_en is null returning id) select count(*) from c $$;
+create function elyon.ventas_dia(d date,z text) returns setof elyon.ventas language sql stable security invoker set search_path=elyon,pg_catalog as $$ select * from ventas where (fecha at time zone z)::date=d $$;
+create view elyon.historial as select * from elyon.ventas where cerrada_en is not null;
+revoke all on all tables in schema elyon from public,anon,authenticated,service_role,authenticator;
+revoke all on all functions in schema elyon from public,anon,authenticated,service_role,authenticator;
+do $$begin if exists(select from pg_roles where rolname in ('anon','authenticated','service_role','authenticator') and has_schema_privilege(rolname,'elyon','USAGE')) then raise exception 'Acceso API'; end if; end$$;
+alter table elyon.categoria enable row level security;
+alter table elyon.producto enable row level security;
+alter table elyon.saldo enable row level security;
+alter table elyon.presentacion enable row level security;
+alter table elyon.cliente_tipo enable row level security;
+alter table elyon.tarifa enable row level security;
+alter table elyon.pedido enable row level security;
+alter table elyon.pedido_linea enable row level security;
+alter table elyon.operacion enable row level security;
+alter table elyon.movimiento enable row level security;
+alter table elyon.venta enable row level security;
+alter table elyon.venta_linea enable row level security;
+alter table elyon.pago enable row level security;
+commit;
