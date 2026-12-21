@@ -1,4 +1,4 @@
-import { Link, Outlet, useNavigate } from "react-router-dom";
+import { Link, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { ShoppingCart, User, LogOut, MapPin, ArrowUpRight, MessageCircle, Clock3 } from "lucide-react";
 import { useCartStore } from "../store/cartStore";
 import { useAuthStore } from "../store/authStore";
@@ -7,6 +7,7 @@ import { CONTACT_PHONE, CONTACT_WHATSAPP } from "../lib/contact";
 export function Layout() {
   const cantidadItems = useCartStore((s) => s.cantidadTotalItems());
   const { userId, perfil, cerrarSesion } = useAuthStore();
+  const admin = useMatch("/admin/*");
   const navigate = useNavigate();
 
   async function handleCerrarSesion() {
@@ -47,6 +48,12 @@ export function Layout() {
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {admin && perfil?.rol === "admin" && (
+              <Link to="/admin/pedidos" onClick={() => window.scrollTo(0, 0)}
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-vino lg:hidden">
+                Pedidos
+              </Link>
+            )}
             {userId ? (
               <>
                 <Link to="/mis-pedidos" className="hidden sm:flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-[#55554b] hover:bg-[#f1eee5] transition-colors" title="Mis pedidos">
@@ -72,19 +79,30 @@ export function Layout() {
             </Link>
           </div>
         </div>
-        <nav className="lg:hidden flex items-center gap-6 overflow-x-auto border-t border-[#eee9df] px-5 py-3 text-xs font-semibold text-[#55554b] whitespace-nowrap">
-          <Link to="/" className="hover:text-vino">Inicio</Link>
-          <Link to="/categoria/charcuteria" className="hover:text-vino">Charcutería</Link>
-          <Link to="/categoria/pollo" className="hover:text-vino">Pollo fresco</Link>
-          <Link to="/categoria/quesos" className="hover:text-vino">Quesos</Link>
-          {perfil?.rol === "admin" && <Link to="/admin" className="hover:text-vino">Admin</Link>}
-          {!userId && <Link to="/login" className="hover:text-vino">Ingresar</Link>}
-          {userId && <Link to="/mis-pedidos" className="hover:text-vino">Mi cuenta</Link>}
-        </nav>
+        {!admin && (
+          <nav className="lg:hidden flex items-center gap-6 overflow-x-auto border-t border-[#eee9df] px-5 py-3 text-xs font-semibold text-[#55554b] whitespace-nowrap">
+            <Link to="/" className="hover:text-vino">Inicio</Link>
+            <Link to="/categoria/charcuteria" className="hover:text-vino">Charcutería</Link>
+            <Link to="/categoria/pollo" className="hover:text-vino">Pollo fresco</Link>
+            <Link to="/categoria/quesos" className="hover:text-vino">Quesos</Link>
+            {perfil?.rol === "admin" && <Link to="/admin" className="hover:text-vino">Admin</Link>}
+            {!userId && <Link to="/login" className="hover:text-vino">Ingresar</Link>}
+            {userId && <Link to="/mis-pedidos" className="hover:text-vino">Mi cuenta</Link>}
+          </nav>
+        )}
       </header>
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-5 py-7 sm:py-10">
         <Outlet />
+        {admin && perfil?.rol === "admin" && (
+          <nav aria-label="Enlaces de la tienda" className="mt-6 grid grid-cols-2 gap-2 border-t pt-3 text-sm text-vino lg:hidden [&_a]:flex [&_a]:min-h-11 [&_a]:items-center">
+            <Link to="/">Inicio</Link>
+            <Link to="/mis-pedidos">Mi cuenta</Link>
+            <Link to="/categoria/charcuteria">Charcutería</Link>
+            <Link to="/categoria/pollo">Pollo fresco</Link>
+            <Link to="/categoria/quesos">Quesos</Link>
+          </nav>
+        )}
       </main>
 
       <footer className="bg-[#342a26] text-white/75 text-sm mt-12">

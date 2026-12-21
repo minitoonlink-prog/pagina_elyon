@@ -20,23 +20,25 @@ export default function AdminLayout() {
   }
 
   return (
-    <div className="grid md:grid-cols-[200px_1fr] gap-6">
-      <nav className="flex md:flex-col gap-1 overflow-x-auto">
+    <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[200px_minmax(0,1fr)] md:gap-6">
+      <nav aria-label="Administración" className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1 shadow-sm md:flex md:flex-col md:bg-transparent md:p-0 md:shadow-none">
         {LINKS.map((link) => (
           <Link
             key={link.to}
             to={link.to}
-            className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${
+            aria-current={location.pathname === link.to ? "page" : undefined}
+            className={`flex min-h-11 items-center justify-center rounded-lg px-1 py-2 text-center text-xs font-semibold [overflow-wrap:anywhere] md:min-h-0 md:justify-start md:px-3 md:text-sm md:font-medium ${
               location.pathname === link.to
                 ? "bg-vino text-white"
                 : "text-gray-700 hover:bg-gray-100"
             }`}
           >
-            {link.label}
+            <span className="md:hidden">{link.to === "/admin" ? "Resumen" : link.to === "/admin/configuracion" ? "Ajustes" : link.label}</span>
+            <span className="hidden md:inline">{link.label}</span>
           </Link>
         ))}
       </nav>
-      <div>
+      <div className="min-w-0">
         <Outlet />
       </div>
     </div>
