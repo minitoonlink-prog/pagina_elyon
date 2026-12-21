@@ -79,30 +79,24 @@ export function Layout() {
             </Link>
           </div>
         </div>
-        {!admin && (
-          <nav className="lg:hidden flex items-center gap-6 overflow-x-auto border-t border-[#eee9df] px-5 py-3 text-xs font-semibold text-[#55554b] whitespace-nowrap">
-            <Link to="/" className="hover:text-vino">Inicio</Link>
-            <Link to="/categoria/charcuteria" className="hover:text-vino">Charcutería</Link>
-            <Link to="/categoria/pollo" className="hover:text-vino">Pollo fresco</Link>
-            <Link to="/categoria/quesos" className="hover:text-vino">Quesos</Link>
-            {perfil?.rol === "admin" && <Link to="/admin" className="hover:text-vino">Admin</Link>}
-            {!userId && <Link to="/login" className="hover:text-vino">Ingresar</Link>}
-            {userId && <Link to="/mis-pedidos" className="hover:text-vino">Mi cuenta</Link>}
-          </nav>
-        )}
+        <nav
+          aria-label="Menú de la tienda"
+          className={admin
+            ? "grid grid-cols-3 items-center gap-x-2 border-t border-[#eee9df] px-3 text-center text-xs font-semibold text-[#55554b] lg:hidden [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_a]:justify-center"
+            : "flex items-center gap-6 overflow-x-auto whitespace-nowrap border-t border-[#eee9df] px-5 py-3 text-xs font-semibold text-[#55554b] lg:hidden"}
+        >
+          <Link to="/" className="hover:text-vino">Inicio</Link>
+          <Link to="/categoria/charcuteria" className="hover:text-vino">Charcutería</Link>
+          <Link to="/categoria/pollo" className="hover:text-vino">Pollo fresco</Link>
+          <Link to="/categoria/quesos" className="hover:text-vino">Quesos</Link>
+          {perfil?.rol === "admin" && <Link to="/admin" className="hover:text-vino">Admin</Link>}
+          {!userId && <Link to="/login" className="hover:text-vino">Ingresar</Link>}
+          {userId && <Link to="/mis-pedidos" className="hover:text-vino">Mi cuenta</Link>}
+        </nav>
       </header>
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-5 py-7 sm:py-10">
         <Outlet />
-        {admin && perfil?.rol === "admin" && (
-          <nav aria-label="Enlaces de la tienda" className="mt-6 grid grid-cols-2 gap-2 border-t pt-3 text-sm text-vino lg:hidden [&_a]:flex [&_a]:min-h-11 [&_a]:items-center">
-            <Link to="/">Inicio</Link>
-            <Link to="/mis-pedidos">Mi cuenta</Link>
-            <Link to="/categoria/charcuteria">Charcutería</Link>
-            <Link to="/categoria/pollo">Pollo fresco</Link>
-            <Link to="/categoria/quesos">Quesos</Link>
-          </nav>
-        )}
       </main>
 
       <footer className="bg-[#342a26] text-white/75 text-sm mt-12">
