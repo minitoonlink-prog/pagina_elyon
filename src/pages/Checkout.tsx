@@ -187,7 +187,7 @@ export default function Checkout() {
         </div>
 
         <p className="text-xs text-gray-500">
-          Después de confirmar, podrás enviar el resumen de tu pedido por WhatsApp.
+          Después de enviar tu pedido, podrás consultar el estado en Mis pedidos.
         </p>
         {problemaStock && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">

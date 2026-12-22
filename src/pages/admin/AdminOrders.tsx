@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { ContextoPedidosAdmin } from "./useAvisosPedidos";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabaseClient";
 import { Card } from "../../components/ui/Card";
@@ -17,6 +19,7 @@ const SIGUIENTES_ESTADOS: Record<EstadoPedido, readonly EstadoPedido[]> = {
 };
 
 export default function AdminOrders() {
+  const revisionPedidos = useOutletContext<ContextoPedidosAdmin | null>()?.revisionPedidos ?? 0;
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [filtro, setFiltro] = useState<EstadoPedido | "todos">("pendiente");
   const [nombresClientes, setNombresClientes] = useState<Record<string, string>>({});
@@ -71,7 +74,7 @@ export default function AdminOrders() {
     return () => {
       cancelado = true;
     };
-  }, [filtro, version]);
+  }, [filtro, version, revisionPedidos]);
 
   async function verDetalle(id: string) {
     if (detalleAbierto === id) {

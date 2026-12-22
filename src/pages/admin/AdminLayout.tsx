@@ -1,5 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
+import { useAvisosPedidos } from "./useAvisosPedidos";
 
 const LINKS = [
   { to: "/admin", label: "Dashboard" },
@@ -11,13 +12,19 @@ const LINKS = [
 ];
 
 export default function AdminLayout() {
-  const { perfil, cargando } = useAuthStore();
-  const location = useLocation();
+  const { userId, perfil, cargando } = useAuthStore();
 
-  if (cargando) return <p className="text-gray-500">Cargando...</p>;
-  if (!perfil || perfil.rol !== "admin") {
+  if (cargando || (userId && perfil && perfil.id !== userId)) return <p className="text-gray-500">Cargando...</p>;
+  if (!userId || !perfil || perfil.rol !== "admin") {
     return <Navigate to="/" replace />;
   }
+
+  return <PanelAdmin key={userId} />;
+}
+
+function PanelAdmin() {
+  const location = useLocation();
+  const { pendientes, revisionPedidos } = useAvisosPedidos();
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[200px_minmax(0,1fr)] md:gap-6">
@@ -35,11 +42,21 @@ export default function AdminLayout() {
           >
             <span className="md:hidden">{link.to === "/admin" ? "Resumen" : link.to === "/admin/configuracion" ? "Ajustes" : link.label}</span>
             <span className="hidden md:inline">{link.label}</span>
+            {link.to === "/admin/pedidos" && pendientes !== null && (
+              <span
+                aria-label={pendientes === 1 ? "1 pedido pendiente" : pendientes + " pedidos pendientes"}
+                className={`ml-1 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                  location.pathname === link.to ? "bg-white text-vino" : "bg-[#f7e4c8] text-vino"
+                }`}
+              >
+                {pendientes > 99 ? "99+" : pendientes}
+              </span>
+            )}
           </Link>
         ))}
       </nav>
       <div className="min-w-0">
-        <Outlet />
+        <Outlet context={{ revisionPedidos }} />
       </div>
     </div>
   );
