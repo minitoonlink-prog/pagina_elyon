@@ -7,6 +7,7 @@ import { Input } from "../components/ui/Input";
 import { Card } from "../components/ui/Card";
 import { ProductImage } from "../components/ProductImage";
 import { formatCOP } from "../lib/format";
+import { tieneStock } from "../lib/stock";
 import { useAuthStore } from "../store/authStore";
 import { useCartStore } from "../store/cartStore";
 import type { Producto } from "../types";
@@ -21,6 +22,7 @@ export default function ProductDetail() {
 
   const tipoCliente = useAuthStore((s) => s.perfil?.tipo_cliente ?? "minorista");
   const userId = useAuthStore((s) => s.userId);
+  const enCarrito = useCartStore((s) => s.items.find((item) => item.producto.id === id)?.cantidad ?? 0);
   const agregarPorUnidad = useCartStore((s) => s.agregarPorUnidad);
   const agregarPorPeso = useCartStore((s) => s.agregarPorPeso);
   const navigate = useNavigate();
@@ -44,6 +46,7 @@ export default function ProductDetail() {
   if (!producto) return <p className="text-gray-500">Producto no encontrado.</p>;
 
   const esPeso = producto.tipo_venta === "PESO";
+  const agotado = !tieneStock(producto);
   const precioPorKilo =
     tipoCliente === "mayorista"
       ? producto.precio_por_kilo_mayorista
@@ -55,13 +58,13 @@ export default function ProductDetail() {
   const precioActual = esPeso ? precioPorKilo : precioUnidad;
 
   function handleAgregar() {
+    if (!producto || agotado) return;
     if (!userId) {
       toast.error("Debes iniciar sesión para agregar productos al carrito");
       navigate("/login");
       return;
     }
-    if (!producto) return;
-    if (precioActual === null) {
+    if (precioActual === null || precioActual <= 0) {
       toast.error("El precio mayorista de este producto todavía no está registrado.");
       return;
     }
@@ -72,9 +75,13 @@ export default function ProductDetail() {
         toast.error("Ingresa una cantidad válida");
         return;
       }
-      const kilogramos =
-        modoIngreso === "gramos" ? numero / 1000 : numero / precioActual;
-      if (kilogramos > producto.stock) {
+      const gramos = Math.round(modoIngreso === "gramos" ? numero : numero / precioActual * 1000);
+      if (!Number.isFinite(gramos) || gramos < 1) {
+        toast.error("Ingresa al menos 1 gramo.");
+        return;
+      }
+      const kilogramos = gramos / 1000;
+      if (gramos + Math.round(enCarrito * 1000) > Math.round(producto.stock * 1000)) {
         toast.error(`Solo hay ${producto.stock} kg disponibles`);
         return;
       }
@@ -88,7 +95,7 @@ export default function ProductDetail() {
         toast.error("Ingresa una cantidad válida");
         return;
       }
-      if (cantidadUnidades > producto.stock) {
+      if (cantidadUnidades + enCarrito > producto.stock) {
         toast.error(`Solo hay ${producto.stock} unidades disponibles`);
         return;
       }
@@ -120,12 +127,16 @@ export default function ProductDetail() {
             : formatCOP(precioActual)}
           {esPeso && <span className="text-base font-normal text-gray-500"> / kg</span>}
         </p>
-        <p className="text-sm text-gray-500">
-          Stock disponible: {producto.stock} {esPeso ? "kg" : "unidades"}
-        </p>
+        {agotado ? (
+          <p className="text-sm font-semibold text-vino">Agotado</p>
+        ) : (
+          <p className="text-sm text-gray-500">
+            Stock disponible: {producto.stock} {esPeso ? "kg" : "unidades"}
+          </p>
+        )}
 
         <Card className="p-4 flex flex-col gap-3">
-          {esPeso ? (
+          {!agotado && (esPeso ? (
             <>
               <div className="flex gap-2">
                 <button
@@ -162,9 +173,9 @@ export default function ProductDetail() {
               value={cantidadUnidades}
               onChange={(e) => setCantidadUnidades(parseInt(e.target.value) || 1)}
             />
-          )}
-          <Button onClick={handleAgregar} disabled={precioActual === null}>
-            Agregar al carrito
+          ))}
+          <Button onClick={handleAgregar} disabled={agotado || precioActual === null || precioActual <= 0}>
+            {agotado ? "No disponible" : "Agregar al carrito"}
           </Button>
         </Card>
       </div>

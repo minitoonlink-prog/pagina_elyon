@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Card } from "./ui/Card";
 import { ProductImage } from "./ProductImage";
 import { formatCOP } from "../lib/format";
+import { tieneStock } from "../lib/stock";
 import type { Producto, TipoCliente } from "../types";
 
 export function ProductCard({
@@ -13,6 +14,7 @@ export function ProductCard({
   tipoCliente: TipoCliente;
 }) {
   const esPeso = producto.tipo_venta === "PESO";
+  const agotado = !tieneStock(producto);
   const precio = esPeso
     ? tipoCliente === "mayorista"
       ? producto.precio_por_kilo_mayorista
@@ -29,6 +31,7 @@ export function ProductCard({
           alt={producto.nombre}
           className="h-full w-full transition-transform duration-500 group-hover:scale-105"
         />
+        {agotado && <span className="absolute right-3 top-3 rounded-full bg-white px-3 py-1 text-xs font-bold text-vino shadow-sm">Agotado</span>}
         {esPeso && <span className="absolute left-3 top-3 rounded-full bg-[#fbfaf6]/95 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-oliva-dark">Por kilo</span>}
       </Link>
       <div className="p-4 sm:p-5 flex flex-col gap-2 flex-1">
