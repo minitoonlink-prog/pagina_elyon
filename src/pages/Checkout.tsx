@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabaseClient";
 import { useCartStore } from "../store/cartStore";
@@ -11,6 +11,7 @@ import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { formatCOP, formatVES } from "../lib/format";
+import { validarStockCarrito } from "../lib/stock";
 
 const schema = z.object({
   direccion_entrega: z.string().min(5, "Ingresa una dirección válida"),
@@ -25,6 +26,7 @@ export default function Checkout() {
   const { userId } = useAuthStore();
   const [tasaCambio, setTasaCambio] = useState(36.5);
   const [enviando, setEnviando] = useState(false);
+  const [problemaStock, setProblemaStock] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const {
@@ -68,7 +70,23 @@ export default function Checkout() {
     }
 
     setEnviando(true);
+    setProblemaStock(null);
     try {
+      const ids = [...new Set(items.map((item) => item.producto.id))];
+      const { data: existencias, error: errorStock } = await supabase
+        .from("productos")
+        .select("id, stock, activo, tipo_venta")
+        .in("id", ids);
+      if (errorStock || !existencias) {
+        setProblemaStock("No pudimos comprobar el stock. Intenta de nuevo antes de confirmar.");
+        return;
+      }
+      const problema = validarStockCarrito(items, existencias);
+      if (problema) {
+        setProblemaStock(problema);
+        return;
+      }
+
       const { data: pedido, error: errorPedido } = await supabase
         .from("pedidos")
         .insert({
@@ -171,6 +189,11 @@ export default function Checkout() {
         <p className="text-xs text-gray-500">
           Después de confirmar, podrás enviar el resumen de tu pedido por WhatsApp.
         </p>
+        {problemaStock && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            {problemaStock} <Link to="/carrito" className="font-semibold underline">Volver al carrito</Link>
+          </p>
+        )}
         <Button type="submit" size="lg" disabled={enviando}>
           {enviando ? "Procesando..." : "Confirmar pedido"}
         </Button>
