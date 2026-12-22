@@ -8,6 +8,14 @@ import type { DetallePedido, EstadoPedido, Pedido, Perfil, TipoVenta } from "../
 
 const ESTADOS: EstadoPedido[] = ["pendiente", "confirmado", "enviado", "entregado", "cancelado"];
 
+const SIGUIENTES_ESTADOS: Record<EstadoPedido, readonly EstadoPedido[]> = {
+  pendiente: ["confirmado", "cancelado"],
+  confirmado: ["enviado", "cancelado"],
+  enviado: ["entregado", "cancelado"],
+  entregado: [],
+  cancelado: [],
+};
+
 export default function AdminOrders() {
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [filtro, setFiltro] = useState<EstadoPedido | "todos">("pendiente");
@@ -15,6 +23,7 @@ export default function AdminOrders() {
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const [actualizandoEstado, setActualizandoEstado] = useState(false);
   const [detalleAbierto, setDetalleAbierto] = useState<string | null>(null);
   const [detalles, setDetalles] = useState<DetallePedido[]>([]);
   const [tiposVenta, setTiposVenta] = useState<Record<string, TipoVenta>>({});
@@ -98,14 +107,33 @@ export default function AdminOrders() {
     setDetalleAbierto(id);
   }
 
-  async function cambiarEstado(id: string, nuevoEstado: EstadoPedido) {
-    const { error } = await supabase.from("pedidos").update({ estado: nuevoEstado }).eq("id", id);
-    if (error) {
-      toast.error(`No se pudo cambiar el estado: ${error.message}`);
-      return;
+  async function cambiarEstado(id: string, estadoActual: EstadoPedido, nuevoEstado: EstadoPedido) {
+    if (actualizandoEstado || !SIGUIENTES_ESTADOS[estadoActual].includes(nuevoEstado)) return;
+    setActualizandoEstado(true);
+    try {
+      const { data, error } = await supabase
+        .from("pedidos")
+        .update({ estado: nuevoEstado })
+        .eq("id", id)
+        .eq("estado", estadoActual)
+        .select("id")
+        .maybeSingle();
+      if (error) {
+        toast.error(`No se pudo cambiar el estado: ${error.message}`);
+        return;
+      }
+      if (!data) {
+        toast.error("El pedido cambió o ya no está disponible. Revisa su estado actual.");
+        setVersion((actual) => actual + 1);
+        return;
+      }
+      toast.success(`Pedido actualizado a "${nuevoEstado}"`);
+      setVersion((actual) => actual + 1);
+    } catch {
+      toast.error("No se pudo conectar para actualizar el pedido.");
+    } finally {
+      setActualizandoEstado(false);
     }
-    toast.success(`Pedido actualizado a "${nuevoEstado}"`);
-    setVersion((actual) => actual + 1);
   }
 
   return (
@@ -156,10 +184,11 @@ export default function AdminOrders() {
                 <span className="mb-1 block text-xs font-semibold text-gray-600 sm:sr-only">Estado del pedido</span>
                 <select
                   value={p.estado}
-                  onChange={(e) => cambiarEstado(p.id, e.target.value as EstadoPedido)}
+                  disabled={actualizandoEstado || SIGUIENTES_ESTADOS[p.estado].length === 0}
+                  onChange={(e) => void cambiarEstado(p.id, p.estado, e.target.value as EstadoPedido)}
                   className="w-full min-h-11 rounded-lg border border-gray-300 bg-white px-2 py-1 text-base capitalize sm:w-auto sm:text-sm md:min-h-0"
                 >
-                  {ESTADOS.map((e) => (
+                  {[p.estado, ...SIGUIENTES_ESTADOS[p.estado]].map((e) => (
                     <option key={e} value={e}>{e}</option>
                   ))}
                 </select>
