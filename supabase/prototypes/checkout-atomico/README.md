@@ -122,3 +122,16 @@ agregar un evento outbox privado `UNIQUE(pedido_id,tipo_evento)` en la misma
 transacción luego de insertar todas las líneas y antes de retornar.
 NO disparar el aviso al INSERT del encabezado. Worker/suscripciones
 requieren pruebas y autorización independientes.
+### Bloqueador de moneda VES (auditoría cruzada posterior)
+
+La web actual calcula VES = COP × tasa; el gestor Java utiliza VES = COP ÷ tasa.
+Ambos usan una referencia de 36.5; esto expresa dos convenciones incompatibles.
+No se ha confirmado cuál convención representa el dato vigente. La RPC de
+prototipo solo guarda la tasa de servidor y rechaza una tasa esperada distinta;
+no convierte el monto ni valida ninguna convención. Su prueba VES NO demuestra
+que el precio en bolívares sea correcto. Mantener el prototipo en revisión, sin
+habilitar VES ni desplegar checkout nuevo hasta que Jender confirme convención,
+se unifiquen ambas aplicaciones con unidad explícita (COP por VES o VES por COP),
+se verifique la tasa inicial y se congelen tasa, moneda y total aplicado por
+pedido/venta. No recalcular ventas históricas ni modificar media existente
+sin revisión de datos y autorización explícita.
