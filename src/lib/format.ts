@@ -16,11 +16,29 @@ export function formatCantidadPedido(cantidad: number, tipoVenta: TipoVenta | un
   return `${cantidad} (unidad no disponible)`;
 }
 
-export function formatVES(valorCOP: number, tasaCambio: number): string {
-  const valorVES = valorCOP * tasaCambio;
+// Convención compartida con el gestor: 1 VES = tasa COP.
+export function validarTasaCOPPorVES(valor: unknown): number | null {
+  if (typeof valor !== "number" && typeof valor !== "string") return null;
+  if (typeof valor === "string" && !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(valor.trim())) return null;
+  const tasa = Number(valor);
+  return Number.isFinite(tasa) && tasa > 0 ? tasa : null;
+}
+
+// Solo para la cotización vigente de una compra, no para recalcular historial.
+export function convertirCOPaVES(valorCOP: number, tasaCOPPorVES: unknown): number | null {
+  const tasa = validarTasaCOPPorVES(tasaCOPPorVES);
+  if (tasa === null || !Number.isFinite(valorCOP) || valorCOP < 0) return null;
+  const valorVES = valorCOP / tasa;
+  return Number.isFinite(valorVES) ? valorVES : null;
+}
+
+export function formatVES(valorCOP: number, tasaCOPPorVES: unknown): string {
+  const valorVES = convertirCOPaVES(valorCOP, tasaCOPPorVES);
+  if (valorVES === null) return "No disponible";
   return new Intl.NumberFormat("es-VE", {
     style: "currency",
     currency: "VES",
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(valorVES);
 }

@@ -10,6 +10,12 @@ import type { DetallePedido, EstadoPedido, Pedido, Perfil, TipoVenta } from "../
 
 const ESTADOS: EstadoPedido[] = ["pendiente", "confirmado", "enviado", "entregado", "cancelado"];
 
+const ACCIONES: Partial<Record<EstadoPedido, string>> = {
+  confirmado: "Confirmar pedido",
+  enviado: "Marcar enviado",
+  entregado: "Marcar entregado",
+};
+
 const SIGUIENTES_ESTADOS: Record<EstadoPedido, readonly EstadoPedido[]> = {
   pendiente: ["confirmado", "cancelado"],
   confirmado: ["enviado", "cancelado"],
@@ -20,6 +26,7 @@ const SIGUIENTES_ESTADOS: Record<EstadoPedido, readonly EstadoPedido[]> = {
 
 export default function AdminOrders() {
   const revisionPedidos = useOutletContext<ContextoPedidosAdmin | null>()?.revisionPedidos ?? 0;
+  const [busqueda, setBusqueda] = useState("");
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [filtro, setFiltro] = useState<EstadoPedido | "todos">("pendiente");
   const [nombresClientes, setNombresClientes] = useState<Record<string, string>>({});
@@ -37,7 +44,7 @@ export default function AdminOrders() {
     async function cargar() {
       setCargando(true);
       setErrorCarga(null);
-      let query = supabase.from("pedidos").select("*").order("fecha", { ascending: false });
+      let query = supabase.from("pedidos").select("*").order("fecha", { ascending: filtro === "pendiente" });
       if (filtro !== "todos") query = query.eq("estado", filtro);
       const { data, error } = await query;
       if (cancelado) return;
@@ -139,9 +146,27 @@ export default function AdminOrders() {
     }
   }
 
+  const normalizar = (valor: string) => valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const termino = normalizar(busqueda.replace(/^#/, ""));
+  const visibles = pedidos.filter(p => !termino || normalizar(p.id).includes(termino) ||
+    normalizar(nombresClientes[p.id_cliente] ?? "").includes(termino));
+  const mostrarPedidos = filtro === "todos" ? [...visibles].sort((a, b) => {
+    if (a.estado === "pendiente" && b.estado !== "pendiente") return -1;
+    if (b.estado === "pendiente" && a.estado !== "pendiente") return 1;
+    return a.estado === "pendiente" ? Date.parse(a.fecha) - Date.parse(b.fecha) : Date.parse(b.fecha) - Date.parse(a.fecha);
+  }) : visibles;
+
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold text-vino">Pedidos</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold text-vino">Pedidos</h1>
+        <Button size="sm" variant="outline" className="min-h-11" disabled={cargando} onClick={() => setVersion(v => v + 1)}>Actualizar</Button>
+      </div>
+      <label className="grid min-w-0 gap-1 text-sm">
+        <span className="font-medium">Buscar por cliente o número de pedido</span>
+        <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Ej. nombre o #7DA267FE" className="min-h-11 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-base" />
+      </label>
+      <p className="text-sm text-gray-600">Los pendientes más antiguos aparecen primero. La búsqueda se aplica al estado seleccionado. El método de pago no confirma el cobro.</p>
 
       <div role="group" aria-label="Filtrar por estado" className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
         {([...ESTADOS, "todos"] as const).map((e) => (
@@ -171,10 +196,13 @@ export default function AdminOrders() {
           {filtro === "todos" ? "No hay pedidos." : `No hay pedidos ${filtro}s.`}
         </p>
       )}
-      {!cargando && !errorCarga && pedidos.map((p) => (
+      {!cargando && !errorCarga && pedidos.length > 0 && mostrarPedidos.length === 0 && <p role="status">No hay coincidencias en el estado seleccionado.</p>}
+      {!cargando && !errorCarga && mostrarPedidos.length > 0 && <p className="text-sm text-gray-600" role="status">{mostrarPedidos.length} pedidos en la vista</p>}
+      {!cargando && !errorCarga && mostrarPedidos.map((p) => (
         <Card key={p.id} className="min-w-0 p-3 [overflow-wrap:anywhere] sm:p-4">
           <div className="flex justify-between items-center flex-wrap gap-2">
             <div>
+              <p className="mb-1 text-sm font-semibold text-vino">#{p.id.slice(0, 8).toUpperCase()} · <span className="capitalize">{p.estado}</span></p>
               <p className="font-medium">
                 Pedido de {nombresClientes[p.id_cliente] ?? "cliente no disponible"} — {formatCOP(p.total)}
               </p>
@@ -182,24 +210,25 @@ export default function AdminOrders() {
                 {new Date(p.fecha).toLocaleString("es-CO")} · {p.metodo_pago}
               </p>
             </div>
-            <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:w-auto sm:items-center">
-              <label className="min-w-0">
-                <span className="mb-1 block text-xs font-semibold text-gray-600 sm:sr-only">Estado del pedido</span>
-                <select
-                  value={p.estado}
-                  disabled={actualizandoEstado || SIGUIENTES_ESTADOS[p.estado].length === 0}
-                  onChange={(e) => void cambiarEstado(p.id, p.estado, e.target.value as EstadoPedido)}
-                  className="w-full min-h-11 rounded-lg border border-gray-300 bg-white px-2 py-1 text-base capitalize sm:w-auto sm:text-sm md:min-h-0"
-                >
-                  {[p.estado, ...SIGUIENTES_ESTADOS[p.estado]].map((e) => (
-                    <option key={e} value={e}>{e}</option>
-                  ))}
-                </select>
-              </label>
-              <Button className="min-h-11 md:min-h-0" aria-expanded={detalleAbierto === p.id} size="sm" variant="outline" onClick={() => verDetalle(p.id)}>
-                {detalleAbierto === p.id ? "Ocultar" : "Ver detalle"}
+            <div className="grid w-full min-w-0 gap-2 sm:w-auto">
+              <Button className="min-h-11" aria-expanded={detalleAbierto === p.id} size="sm" variant="outline" onClick={() => verDetalle(p.id)}>
+                {detalleAbierto === p.id ? "Ocultar detalle" : "Ver detalle"}
               </Button>
+              {SIGUIENTES_ESTADOS[p.estado].filter(e => e !== "cancelado").map(e => (
+                <Button key={e} size="sm" className="min-h-11" disabled={actualizandoEstado} onClick={() => void cambiarEstado(p.id, p.estado, e)}>
+                  {ACCIONES[e]}
+                </Button>
+              ))}
+              {SIGUIENTES_ESTADOS[p.estado].includes("cancelado") && (
+                <Button size="sm" variant="ghost" className="min-h-11 text-red-700" disabled={actualizandoEstado}
+                  onClick={() => {
+                    if (window.confirm("¿Cancelar el pedido #" + p.id.slice(0, 8).toUpperCase() + "? Esta acción no se puede revertir desde la bandeja.")) {
+                      void cambiarEstado(p.id, p.estado, "cancelado");
+                    }
+                  }}>Cancelar pedido</Button>
+              )}
             </div>
+
           </div>
 
           {detalleAbierto === p.id && (

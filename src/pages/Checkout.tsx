@@ -10,7 +10,7 @@ import { useAuthStore } from "../store/authStore";
 import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
-import { formatCOP, formatVES } from "../lib/format";
+import { convertirCOPaVES, formatCOP, formatVES, validarTasaCOPPorVES } from "../lib/format";
 import { validarStockCarrito } from "../lib/stock";
 
 const schema = z.object({
@@ -21,10 +21,23 @@ const schema = z.object({
 });
 type FormData = z.infer<typeof schema>;
 
+async function consultarTasa(): Promise<number> {
+  const { data, error } = await supabase
+    .from("configuracion")
+    .select("valor")
+    .eq("clave", "tasa_cambio_ves")
+    .single();
+  const tasa = validarTasaCOPPorVES(data?.valor);
+  if (error || tasa === null) throw new Error("No hay una tasa de cambio válida.");
+  return tasa;
+}
+
 export default function Checkout() {
   const { items, total, vaciarCarrito } = useCartStore();
   const { userId } = useAuthStore();
-  const [tasaCambio, setTasaCambio] = useState(36.5);
+  const [tasaCambio, setTasaCambio] = useState<number | null>(null);
+  const [cargandoTasa, setCargandoTasa] = useState(true);
+  const [errorTasa, setErrorTasa] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [problemaStock, setProblemaStock] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -39,22 +52,35 @@ export default function Checkout() {
     defaultValues: { metodo_pago: "efectivo", moneda_pago: "COP" },
   });
 
-  useEffect(() => {
-    async function cargarTasa() {
-      const { data } = await supabase
-        .from("configuracion")
-        .select("valor")
-        .eq("clave", "tasa_cambio_ves")
-        .single();
-      if (data) setTasaCambio(parseFloat(data.valor));
+  async function cargarTasa() {
+    setCargandoTasa(true);
+    setErrorTasa(null);
+    try {
+      setTasaCambio(await consultarTasa());
+    } catch {
+      setTasaCambio(null);
+      setErrorTasa("No pudimos obtener una tasa válida. Reintenta antes de confirmar.");
+    } finally {
+      setCargandoTasa(false);
     }
-    cargarTasa();
-  }, []);
+  }
+
+  useEffect(() => { void cargarTasa(); }, []);
 
   const monedaSeleccionada = watch("moneda_pago");
   const totalCOP = total();
 
   async function onSubmit(form: FormData) {
+    if (enviando || cargandoTasa) return;
+    if (tasaCambio === null) {
+      setErrorTasa("No hay una tasa válida. Reintenta antes de confirmar.");
+      return;
+    }
+    if (!Number.isFinite(totalCOP) || totalCOP <= 0 ||
+        (form.moneda_pago === "VES" && convertirCOPaVES(totalCOP, tasaCambio) === null)) {
+      toast.error("El importe del pedido no es válido. Revisa el carrito.");
+      return;
+    }
     if (!userId) {
       toast.error("Debes iniciar sesión");
       navigate("/login");
@@ -71,6 +97,7 @@ export default function Checkout() {
 
     setEnviando(true);
     setProblemaStock(null);
+    setErrorTasa(null);
     try {
       const ids = [...new Set(items.map((item) => item.producto.id))];
       const { data: existencias, error: errorStock } = await supabase
@@ -87,6 +114,27 @@ export default function Checkout() {
         return;
       }
 
+      // La tasa enviada corresponde a la última consulta, no a un valor
+      // predeterminado. Si cambió la cotización en VES, no registrar nada
+      // hasta que la persona revise el importe y confirme de nuevo.
+      let tasaVigente: number;
+      try {
+        tasaVigente = await consultarTasa();
+      } catch {
+        setTasaCambio(null);
+        setErrorTasa("No pudimos verificar la tasa vigente. Reintenta antes de confirmar.");
+        return;
+      }
+      setTasaCambio(tasaVigente);
+      if (form.moneda_pago === "VES" && tasaVigente !== tasaCambio) {
+        setErrorTasa("La tasa cambió. Revisa el nuevo total en bolívares y vuelve a confirmar.");
+        return;
+      }
+      if (form.moneda_pago === "VES" && convertirCOPaVES(totalCOP, tasaVigente) === null) {
+        setErrorTasa("La tasa vigente no permite calcular este importe.");
+        return;
+      }
+
       const { data: pedido, error: errorPedido } = await supabase
         .from("pedidos")
         .insert({
@@ -96,7 +144,7 @@ export default function Checkout() {
           costo_envio: 0,
           total: totalCOP,
           moneda_pago: form.moneda_pago,
-          tasa_cambio: tasaCambio,
+          tasa_cambio: tasaVigente,
           direccion_entrega: form.direccion_entrega,
           observaciones: form.observaciones || null,
           metodo_pago: form.metodo_pago,
@@ -145,10 +193,21 @@ export default function Checkout() {
           <span>Total</span>
           <span>
             {monedaSeleccionada === "VES"
-              ? formatVES(totalCOP, tasaCambio)
+              ? (tasaCambio === null ? (cargandoTasa ? "Consultando tasa..." : "No disponible") : formatVES(totalCOP, tasaCambio))
               : formatCOP(totalCOP)}
           </span>
         </div>
+        {monedaSeleccionada === "VES" && tasaCambio !== null && (
+          <p className="text-sm text-gray-600 mt-2">
+            1 VES = {tasaCambio.toLocaleString("es-CO", { maximumFractionDigits: 12 })} COP · Importe base: {formatCOP(totalCOP)}
+          </p>
+        )}
+        {errorTasa && <p role="alert" className="mt-2 text-sm text-red-700">{errorTasa}</p>}
+        {tasaCambio === null && (
+          <Button type="button" variant="outline" size="sm" className="mt-2" disabled={cargandoTasa || enviando} onClick={() => void cargarTasa()}>
+            {cargandoTasa ? "Consultando tasa..." : "Reintentar tasa"}
+          </Button>
+        )}
       </Card>
 
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
@@ -194,7 +253,7 @@ export default function Checkout() {
             {problemaStock} <Link to="/carrito" className="font-semibold underline">Volver al carrito</Link>
           </p>
         )}
-        <Button type="submit" size="lg" disabled={enviando}>
+        <Button type="submit" size="lg" disabled={enviando || cargandoTasa || tasaCambio === null || (monedaSeleccionada === "VES" && convertirCOPaVES(totalCOP, tasaCambio) === null)}>
           {enviando ? "Procesando..." : "Confirmar pedido"}
         </Button>
       </form>

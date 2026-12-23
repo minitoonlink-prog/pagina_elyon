@@ -57,6 +57,12 @@ export default function AdminProducts() {
     });
   }
 
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroStock, setFiltroStock] = useState<"todos" | "agotado" | "bajo" | "inactivo">("todos");
+  const [umbralKg, setUmbralKg] = useState("");
+  const [umbralUnidades, setUmbralUnidades] = useState("");
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [form, setForm] = useState(VACIO);
@@ -79,10 +85,24 @@ export default function AdminProducts() {
   }, [archivoImagen]);
 
   async function cargar() {
-    const { data: p } = await supabase.from("productos").select("*").order("nombre");
-    const { data: c } = await supabase.from("categorias").select("*").order("nombre");
-    setProductos((p as Producto[]) ?? []);
-    setCategorias((c as Categoria[]) ?? []);
+    setCargando(true);
+    setErrorCarga(null);
+    try {
+      const [{ data: p, error: errorP }, { data: c, error: errorC }] = await Promise.all([
+        supabase.from("productos").select("*").order("nombre"),
+        supabase.from("categorias").select("*").order("nombre"),
+      ]);
+      if (errorP || errorC) {
+        setErrorCarga("No se pudo cargar el inventario. Actualiza para volver a intentar.");
+        return;
+      }
+      setProductos((p as Producto[]) ?? []);
+      setCategorias((c as Categoria[]) ?? []);
+    } catch {
+      setErrorCarga("No se pudo conectar para cargar el inventario.");
+    } finally {
+      setCargando(false);
+    }
   }
 
   useEffect(() => {
@@ -228,6 +248,19 @@ export default function AdminProducts() {
     else cargar();
   }
 
+  function bajoStock(p: Producto) {
+    const umbral = p.tipo_venta === "PESO" ? umbralKg : umbralUnidades;
+    return p.activo && p.stock > 0 && umbral.trim() !== "" && Number.isFinite(Number(umbral)) &&
+      Number(umbral) >= 0 && (p.tipo_venta === "PESO" || Number.isInteger(Number(umbral))) &&
+      p.stock <= Number(umbral);
+  }
+  const normalizar = (valor: string) => valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const agotados = productos.filter(p => p.activo && p.stock <= 0);
+  const bajos = productos.filter(bajoStock);
+  const visibles = productos.filter(p => normalizar(p.nombre).includes(normalizar(busqueda)) &&
+    (filtroStock === "todos" || (filtroStock === "agotado" && agotados.includes(p)) ||
+      (filtroStock === "bajo" && bajoStock(p)) || (filtroStock === "inactivo" && !p.activo)));
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] [&_button]:min-h-11 lg:[&_button]:min-h-0">
       <div className={`min-w-0 flex-col gap-3 ${mostrarFormulario ? "hidden lg:flex" : "flex"}`}>
@@ -235,15 +268,45 @@ export default function AdminProducts() {
           <h1 className="text-2xl font-bold text-vino">Productos</h1>
           <Button disabled={guardando} onClick={e => abrir(e.currentTarget)}>Nuevo producto</Button>
         </div>
-        {productos.map((p) => (
+        <Card className="grid gap-3 p-3">
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <h2 className="font-semibold text-vino">Control de stock</h2>
+            <Button size="sm" variant="outline" disabled={cargando} onClick={cargar}>Actualizar</Button>
+          </div>
+          <label className="grid min-w-0 gap-1 text-sm font-medium">
+            Buscar producto
+            <Input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Nombre" className="min-h-11 min-w-0 text-base" />
+          </label>
+          <p className="text-sm text-gray-600">Define el umbral de stock bajo para esta consulta. Vacío significa sin umbral; usa un número entero para unidades. No modifica el inventario.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="grid min-w-0 gap-1 text-sm font-medium">Umbral (kg)
+              <Input type="number" min="0" step="any" inputMode="decimal" value={umbralKg} onChange={e => setUmbralKg(e.target.value)} placeholder="Sin umbral" className="min-h-11 min-w-0 text-base"/>
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm font-medium">Umbral (unidades)
+              <Input type="number" min="0" step="1" inputMode="numeric" value={umbralUnidades} onChange={e => setUmbralUnidades(e.target.value)} placeholder="Sin umbral" className="min-h-11 min-w-0 text-base"/>
+            </label>
+          </div>
+          <div role="group" aria-label="Filtrar inventario" className="grid grid-cols-2 gap-2">
+            {([{valor: "todos", titulo:"Todos"}, {valor:"agotado", titulo:"Agotados"}, {valor:"bajo", titulo:"Stock bajo"}, {valor:"inactivo", titulo:"Inactivos"}] as const).map(({valor,titulo}) => (
+              <Button key={valor} size="sm" variant={filtroStock === valor ? "primary" : "outline"} aria-pressed={filtroStock === valor} onClick={() => setFiltroStock(valor)}>
+                {titulo}{errorCarga || cargando ? "" : valor === "agotado" ? " (" + agotados.length + ")" : valor === "bajo" ? " (" + bajos.length + ")" : ""}
+              </Button>
+            ))}
+          </div>
+        </Card>
+        {cargando && <p role="status">Cargando inventario...</p>}
+        {!cargando && errorCarga && <p role="alert" className="text-red-700">{errorCarga}</p>}
+        {!cargando && !errorCarga && visibles.length === 0 && <p role="status">No hay productos que coincidan con los filtros.</p>}
+        {!cargando && !errorCarga && visibles.map((p) => (
           <Card key={p.id} className="grid min-w-0 gap-3 p-3 sm:flex sm:items-center sm:justify-between">
             <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className="font-medium">{p.nombre}</p>
+              {!p.activo ? <span className="text-xs font-semibold text-gray-600">Inactivo</span> : p.stock <= 0 ? <span className="text-xs font-semibold text-red-700">Agotado</span> : bajoStock(p) ? <span className="text-xs font-semibold text-amber-800">Stock bajo</span> : null}
               <p className="text-xs text-gray-500">
                 {p.tipo_venta === "PESO"
                   ? `${formatCOP(p.precio_por_kilo_minorista ?? 0)}/kg`
                   : formatCOP(p.precio_minorista ?? 0)}
-                {" · Stock: "}{p.stock}
+                {" · Stock: "}{p.stock} {p.tipo_venta === "PESO" ? "kg" : "unidades"}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
