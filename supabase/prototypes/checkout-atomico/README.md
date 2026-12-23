@@ -133,5 +133,18 @@ que el precio en bolívares sea correcto. Mantener el prototipo en revisión, si
 habilitar VES ni desplegar checkout nuevo hasta que Jender confirme convención,
 se unifiquen ambas aplicaciones con unidad explícita (COP por VES o VES por COP),
 se verifique la tasa inicial y se congelen tasa, moneda y total aplicado por
-pedido/venta. No recalcular ventas históricas ni modificar media existente
+pedido/venta. No recalcular ventas históricas ni modificar datos existentes
 sin revisión de datos y autorización explícita.
+### Peso solicitado por monto COP
+
+La UI redondea a gramos enteros y el importe final se deriva de esos gramos
+(también por RPC). Ejemplo ficticio: COP 2.000 a COP 26.000/kg se aproxima a
+77 g; 0,077 kg × COP 26.000 = COP 2.002. El monto ingresado es aproximado, no
+un precio fijo. Antes de enviar el pedido el adaptador debe mostrar gramos y
+costo final recalculado con el precio vigente, aviso si difiere del monto
+pedido y confirmación explícita si cambian precio/tasa/importe. Si cambia
+precio durante el checkout, la RPC rechaza la solicitud en lugar de cobrar
+más sin revisión. No se cambió aquí la lógica de redondeo existente; decidir
+con Jender si se conserva aproximación al gramo más cercano o si el monto debe
+ser un máximo estricto (redondeo hacia abajo). La prueba demuestra el cálculo
+actual, no una regla comercial nueva.
