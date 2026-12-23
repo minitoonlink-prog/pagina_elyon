@@ -1,59 +1,45 @@
 import { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { ContextoPedidosAdmin } from "./useAvisosPedidos";
 import { supabase } from "../../lib/supabaseClient";
-import { Card } from "../../components/ui/Card";
-import { formatCOP } from "../../lib/format";
+import { cargarResumenPedidos } from "../../lib/cargarResumenPedidos";
+import type { ResumenPedidos } from "../../lib/resumenPedidos";
+import ResumenPedidosCards from "./ResumenPedidosCards";
+import { Button } from "../../components/ui/Button";
 
 export default function Dashboard() {
-  const [metricas, setMetricas] = useState({
-    totalPedidos: 0,
-    pedidosPendientes: 0,
-    ventasTotales: 0,
-    productosActivos: 0,
-  });
-
+  const revision = useOutletContext<ContextoPedidosAdmin | null>()?.revisionPedidos ?? 0;
+  const [metricas, setMetricas] = useState<{ resumen: ResumenPedidos; productosActivos: number } | null>(null);
+  const [error, setError] = useState(false);
+  const [intento, setIntento] = useState(0);
   useEffect(() => {
+    let vigente = true;
+    setError(false);
+    setMetricas(null);
     async function cargar() {
-      const { data: pedidos } = await supabase.from("pedidos").select("estado, total");
-      const { count: productosActivos } = await supabase
-        .from("productos")
-        .select("*", { count: "exact", head: true })
-        .eq("activo", true);
-
-      const totalPedidos = pedidos?.length ?? 0;
-      const pedidosPendientes = pedidos?.filter((p) => p.estado === "pendiente").length ?? 0;
-      const ventasTotales =
-        pedidos
-          ?.filter((p) => p.estado !== "cancelado")
-          .reduce((acc, p) => acc + Number(p.total), 0) ?? 0;
-
-      setMetricas({
-        totalPedidos,
-        pedidosPendientes,
-        ventasTotales,
-        productosActivos: productosActivos ?? 0,
-      });
+      try {
+        const [resumen, productos] = await Promise.all([
+          cargarResumenPedidos(),
+          supabase.from("productos").select("id", { count: "exact", head: true }).eq("activo", true),
+        ]);
+        if (productos.error || productos.count === null) throw new Error("No se pudieron contar los productos");
+        if (vigente) setMetricas({ resumen, productosActivos: productos.count });
+      } catch {
+        if (vigente) setError(true);
+      }
     }
-    cargar();
-  }, []);
-
-  const cards = [
-    { label: "Pedidos totales", valor: metricas.totalPedidos },
-    { label: "Pedidos pendientes", valor: metricas.pedidosPendientes },
-    { label: "Ventas totales", valor: formatCOP(metricas.ventasTotales) },
-    { label: "Productos activos", valor: metricas.productosActivos },
-  ];
+    void cargar();
+    return () => { vigente = false; };
+  }, [revision, intento]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold text-vino">Dashboard</h1>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {cards.map((c) => (
-          <Card key={c.label} className="p-4">
-            <p className="text-sm text-gray-500">{c.label}</p>
-            <p className="text-2xl font-bold text-vino">{c.valor}</p>
-          </Card>
-        ))}
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold text-vino">Dashboard</h1>
+        <Button size="sm" variant="outline" onClick={() => setIntento((n) => n + 1)}>Actualizar</Button>
       </div>
+      {error ? <p role="alert" className="text-red-600">No se pudieron cargar las cifras. Pulsa Actualizar para reintentar.</p> :
+        metricas ? <ResumenPedidosCards {...metricas} /> : <p role="status" className="text-gray-500">Cargando resumen...</p>}
     </div>
   );
 }
