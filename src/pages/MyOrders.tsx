@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { useAuthStore } from "../store/authStore";
 import { Card } from "../components/ui/Card";
+import { Recompra } from "../components/Recompra";
 import { formatCOP } from "../lib/format";
 import { destacarPedido, ESTADO_PEDIDO, progresoPedido } from "../lib/orderTracking";
 import type { DetallePedido, Pedido } from "../types";
@@ -174,6 +175,7 @@ export default function MyOrders() {
                   ))}
                 </ol>
               )}
+              {userId && <Recompra key={userId + p.id} pedidoId={p.id} userId={userId} />}
             </article>
           </Card>
         );
